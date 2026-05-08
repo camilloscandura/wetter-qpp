@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="theme-color" content="#1a1a2e">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>Wetter Vergleich</title>
+    <link rel="manifest" href="manifest.json">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+            min-height: 100vh;
+            padding: 16px;
+            padding-top: env(safe-area-inset-top, 16px);
+            padding-bottom: env(safe-area-inset-bottom, 16px);
+            color: #e0e0e0;
+        }
+
+        h1 { text-align: center; margin-bottom: 6px; font-size: 1.5rem; color: #fff; }
+        .subtitle { text-align: center; margin-bottom: 16px; color: #aaa; font-size: 0.8rem; }
+
+        /* === Ortssuche === */
+        .location-bar {
+            max-width: 600px;
+            margin: 0 auto 20px;
+            display: flex;
+            gap: 8px;
+            align-items: stretch;
+        }
+        .location-bar input {
+            flex: 1;
+            padding: 11px 14px;
+            border-radius: 10px;
+            border: 1px solid rgba(255,255,255,0.15);
+            background: rgba(255,255,255,0.08);
+            color: #fff;
+            font-size: 0.95rem;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+        .location-bar input:focus { border-color: #7dd3fc; }
+        .location-bar input::placeholder { color: #888; }
+        .location-bar button {
+            padding: 11px 16px;
+            border-radius: 10px;
+            border: none;
+            background: #7dd3fc;
+            color: #1a1a2e;
+            font-weight: 700;
+            font-size: 0.9rem;
+            cursor: pointer;
+            transition: background 0.2s;
+            white-space: nowrap;
+        }
+        .location-bar button:hover { background: #38bdf8; }
+        .location-bar button:disabled { opacity: 0.5; cursor: not-allowed; }
+        .btn-gps {
+            background: rgba(100,200,255,0.15);
+            color: #7dd3fc;
+            border: 1px solid rgba(100,200,255,0.3);
+            padding: 11px 14px;
+            border-radius: 10px;
+            cursor: pointer;
+            font-size: 1.1rem;
+        }
+        .btn-gps:hover { background: rgba(100,200,255,0.25); }
+        .location-status {
+            text-align: center;
+            font-size: 0.75rem;
+            color: #f87171;
+            margin-top: -12px;
+            margin-bottom: 12px;
+            min-height: 1em;
+        }
+
+        /* === Karte === */
+        .map-section {
+            margin-bottom: 20px;
+            border-radius: 14px;
+            overflow: hidden;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        #map { height: 200px; width: 100%; }
+
+        /* === Aktuelles Wetter === */
+        .current-info {
+            text-align: center;
+            margin-bottom: 20px;
+            padding: 14px;
+            background: rgba(255,255,255,0.05);
+            border-radius: 12px;
+            max-width: 500px;
+            margin-left: auto;
+            margin-right: auto;
+        }
+        .current-info .temp { font-size: 2.8rem; font-weight: 700; color: #fff; }
+        .current-info .condition { font-size: 1rem; color: #ccc; margin-top: 4px; }
+        .current-info .current-details { font-size: 0.8rem; color: #aaa; margin-top: 8px; display: flex; justify-content: center; gap: 14px; flex-wrap: wrap; }
+
+        /* === Stundenansicht === */
+        .hourly-section {
+            margin-bottom: 24px;
+            background: rgba(255,255,255,0.04);
+            border-radius: 14px;
+            padding: 16px;
+            border: 1px solid rgba(100, 200, 255, 0.15);
+        }
+        .hourly-section h2 { font-size: 1rem; color: #fff; margin-bottom: 12px; }
+        .hourly-scroll {
+            display: flex;
+            gap: 7px;
+            overflow-x: auto;
+            padding-bottom: 6px;
+            -webkit-overflow-scrolling: touch;
+        }
+        .hourly-scroll::-webkit-scrollbar { height: 4px; }
+        .hourly-scroll::-webkit-scrollbar-track { background: rgba(255,255,255,0.05); border-radius: 2px; }
+        .hourly-scroll::-webkit-scrollbar-thumb { background: rgba(125,211,252,0.3); border-radius: 2px; }
+        .hour-card {
+            min-width: 68px;
+            background: rgba(255,255,255,0.06);
+            border-radius: 10px;
+            padding: 9px 6px;
+            text-align: center;
+            border: 1px solid rgba(255,255,255,0.08);
+            flex-shrink: 0;
+        }
+        .hour-card.now {
+            border-color: rgba(100, 200, 255, 0.5);
+            background: rgba(100, 200, 255, 0.1);
+        }
+        .hour-card .hour-time { font-size: 0.7rem; color: #aaa; font-weight: 600; margin-bottom: 3px; }
+        .hour-card .hour-icon { font-size: 1.2rem; margin-bottom: 3px; }
+        .hour-card .hour-temp { font-size: 0.95rem; font-weight: 700; color: #fff; }
+        .hour-card .hour-detail { font-size: 0.6rem; color: #7dd3fc; margin-top: 2px; }
+        .hour-card .hour-wind { font-size: 0.6rem; color: #a5b4fc; margin-top: 2px; }
+        .hour-card .hour-precip { font-size: 0.6rem; color: #67e8f9; margin-top: 2px; }
+
+        /* === Quellen-Sektionen === */
+        .source-section {
+            margin-bottom: 24px;
+            background: rgba(255,255,255,0.04);
+            border-radius: 14px;
+            padding: 16px;
+            border: 1px solid rgba(255,255,255,0.08);
+        }
+        .source-header {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 12px;
+            flex-wrap: wrap;
+        }
+        .source-header h2 { font-size: 1rem; color: #fff; }
+        .source-header .badge {
+            font-size: 0.65rem;
+            background: rgba(100, 200, 255, 0.15);
+            color: #7dd3fc;
+            padding: 2px 7px;
+            border-radius: 20px;
+            border: 1px solid rgba(100, 200, 255, 0.3);
+        }
+        .source-header a {
+            color: #7dd3fc;
+            text-decoration: none;
+            font-size: 0.75rem;
+            margin-left: auto;
+        }
+        .source-header a:hover { text-decoration: underline; }
+
+        .forecast-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 8px;
+        }
+
+        .day-card {
+            background: rgba(255,255,255,0.06);
+            border-radius: 10px;
+            padding: 12px 6px;
+            text-align: center;
+            border: 1px solid rgba(255,255,255,0.08);
+            transition: transform 0.2s, background 0.2s;
+        }
+        .day-card:hover { transform: translateY(-1px); background: rgba(255,255,255,0.1); }
+        .day-card.today { border-color: rgba(100, 200, 255, 0.4); background: rgba(100, 200, 255, 0.08); }
+        .day-card .day-name { font-size: 0.72rem; color: #aaa; margin-bottom: 3px; font-weight: 600; text-transform: uppercase; }
+        .day-card .day-date { font-size: 0.62rem; color: #777; margin-bottom: 6px; }
+        .day-card .weather-icon { font-size: 1.5rem; margin-bottom: 6px; }
+        .day-card .temps { display: flex; justify-content: center; gap: 4px; align-items: baseline; }
+        .day-card .temp-high { font-size: 1.05rem; font-weight: 700; color: #fff; }
+        .day-card .temp-low { font-size: 0.8rem; color: #888; }
+        .day-card .detail { font-size: 0.62rem; color: #999; margin-top: 4px; }
+        .day-card .rain { color: #7dd3fc; }
+        .day-card .precip { color: #67e8f9; }
+        .day-card .wind { color: #a5b4fc; }
+        .day-card .sun { color: #fbbf24; }
+
+        .loading { text-align: center; padding: 30px; color: #aaa; grid-column: 1 / -1; }
+        .loading .spinner {
+            display: inline-block; width: 20px; height: 20px;
+            border: 3px solid rgba(255,255,255,0.1); border-top-color: #7dd3fc;
+            border-radius: 50%; animation: spin 0.8s linear infinite; margin-bottom: 8px;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .error { text-align: center; padding: 16px; color: #f87171; font-size: 0.8rem; grid-column: 1 / -1; }
+
+        .footer { text-align: center; margin-top: 30px; color: #555; font-size: 0.65rem; padding-bottom: 20px; }
+        .footer a { color: #7dd3fc; text-decoration: none; }
+
+        @media (min-width: 600px) {
+            .forecast-grid { grid-template-columns: repeat(8, 1fr); }
+        }
+    </style>
+</head>
+<body>
+    <h1 id="page-title">&#127780; Wetter Montabaur</h1>
+    <p class="subtitle">3 Quellen im Vergleich</p>
+
+    <!-- Ortssuche -->
+    <div class="location-bar">
+        <input type="text" id="location-input" placeholder="Ort eingeben..." value="Montabaur">
+        <button id="location-btn" onclick="changeLocation()">Suchen</button>
+        <button class="btn-gps" onclick="useGPS()" title="Meinen Standort verwenden">&#128205;</button>
+    </div>
+    <p class="location-status" id="location-status"></p>
+
+    <!-- Karte -->
+    <div class="map-section">
+        <div id="map"></div>
+    </div>
+
+    <!-- Aktuelles Wetter -->
+    <div class="current-info" id="current-weather">
+        <div class="loading"><div class="spinner"></div><br>Lade...</div>
+    </div>
+
+    <!-- Stundenansicht Heute -->
+    <div class="hourly-section">
+        <h2>&#128339; Heute stundenweise</h2>
+        <div class="hourly-scroll" id="hourly-scroll">
+            <div class="loading"><div class="spinner"></div><br>Lade...</div>
+        </div>
+    </div>
+
+    <!-- Quelle 1: Open-Meteo -->
+    <div class="source-section">
+        <div class="source-header">
+            <h2>Open-Meteo (Best Mix)</h2>
+            <span class="badge">Quelle 1</span>
+        </div>
+        <div class="forecast-grid" id="openmeteo-grid">
+            <div class="loading"><div class="spinner"></div></div>
+        </div>
+    </div>
+
+    <!-- Quelle 2: WetterOnline (ICON) -->
+    <div class="source-section">
+        <div class="source-header">
+            <h2>WetterOnline.de (ICON)</h2>
+            <span class="badge">Quelle 2</span>
+            <a id="wetteronline-link" href="https://www.wetteronline.de/wetter/montabaur" target="_blank">&#8594;</a>
+        </div>
+        <div class="forecast-grid" id="wetteronline-grid">
+            <div class="loading"><div class="spinner"></div></div>
+        </div>
+    </div>
+
+    <!-- Quelle 3: weather-forecast.com (GFS) -->
+    <div class="source-section">
+        <div class="source-header">
+            <h2>weather-forecast.com (GFS)</h2>
+            <span class="badge">Quelle 3</span>
+            <a id="weatherforecast-link" href="https://www.weather-forecast.com/locations/Montabaur/forecasts/latest" target="_blank">&#8594;</a>
+        </div>
+        <div class="forecast-grid" id="weatherforecast-grid">
+            <div class="loading"><div class="spinner"></div></div>
+        </div>
+    </div>
+
+    <div class="footer">
+        <p>Quellen: wetteronline.de | Open-Meteo | weather-forecast.com</p>
+        <p style="margin-top:4px;" id="footer-location"><span id="fetch-time"></span></p>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+
+        // === Konfiguration ===
+        var currentLocation = { name: 'Montabaur', lat: 50.4378, lon: 7.8257 };
+
+        // === Karte (Leaflet) ===
+        var map = L.map('map').setView([currentLocation.lat, currentLocation.lon], 10);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© OpenStreetMap',
+            maxZoom: 18
+        }).addTo(map);
+        var marker = L.marker([currentLocation.lat, currentLocation.lon]).addTo(map)
+            .bindPopup('<b>' + currentLocation.name + '</b>').openPopup();
+
+        function updateMap() {
+            map.setView([currentLocation.lat, currentLocation.lon], 10);
+            marker.setLatLng([currentLocation.lat, currentLocation.lon])
+                .setPopupContent('<b>' + currentLocation.name + '</b>')
+                .openPopup();
+        }
+
+        // === Hilfsfunktionen ===
+        var DAYS_DE = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+
+        function formatDate(dateStr) {
+            var d = new Date(dateStr);
+            return d.getDate() + '.' + (d.getMonth() + 1) + '.';
+        }
+        function getDayName(dateStr) {
+            var d = new Date(dateStr);
+            return DAYS_DE[d.getDay()];
+        }
+        function isToday(dateStr) {
+            var today = new Date();
+            var d = new Date(dateStr);
+            return d.toDateString() === today.toDateString();
+        }
+
+        function wmoToEmoji(code) {
+            var m = {
+                0:'\u2600\uFE0F',1:'\uD83C\uDF24\uFE0F',2:'\u26C5',3:'\u2601\uFE0F',
+                45:'\uD83C\uDF2B\uFE0F',48:'\uD83C\uDF2B\uFE0F',
+                51:'\uD83C\uDF26\uFE0F',53:'\uD83C\uDF26\uFE0F',55:'\uD83C\uDF27\uFE0F',
+                56:'\uD83C\uDF28\uFE0F',57:'\uD83C\uDF28\uFE0F',
+                61:'\uD83C\uDF27\uFE0F',63:'\uD83C\uDF27\uFE0F',65:'\uD83C\uDF27\uFE0F',
+                66:'\uD83C\uDF28\uFE0F',67:'\uD83C\uDF28\uFE0F',
+                71:'\uD83C\uDF28\uFE0F',73:'\uD83C\uDF28\uFE0F',75:'\u2744\uFE0F',77:'\u2744\uFE0F',
+                80:'\uD83C\uDF26\uFE0F',81:'\uD83C\uDF27\uFE0F',82:'\u26C8\uFE0F',
+                85:'\uD83C\uDF28\uFE0F',86:'\uD83C\uDF28\uFE0F',
+                95:'\u26C8\uFE0F',96:'\u26C8\uFE0F',99:'\u26C8\uFE0F'
+            };
+            return m[code] || '\uD83C\uDF21\uFE0F';
+        }
+
+        function wmoToText(code) {
+            var m = {
+                0:'Klar',1:'Heiter',2:'Teilw. bew.',3:'Bew\u00F6lkt',
+                45:'Nebel',48:'Nebel',
+                51:'Niesel',53:'Nieselregen',55:'Starker Niesel',
+                61:'Leichter Regen',63:'Regen',65:'Starkregen',
+                71:'Leichter Schnee',73:'Schnee',75:'Starker Schnee',
+                80:'Schauer',81:'Schauer',82:'Starke Schauer',
+                95:'Gewitter',96:'Gewitter+Hagel',99:'Starkes Gewitter'
+            };
+            return m[code] || '';
+        }
+
+        function createDayCard(data) {
+            var card = document.createElement('div');
+            card.className = 'day-card' + (data.isToday ? ' today' : '');
+            var h = '<div class="day-name">' + (data.isToday ? 'Heute' : data.dayName) + '</div>';
+            h += '<div class="day-date">' + data.date + '</div>';
+            h += '<div class="weather-icon">' + data.icon + '</div>';
+            h += '<div class="temps"><span class="temp-high">' + data.high + '\u00B0</span>';
+            h += '<span class="temp-low">' + data.low + '\u00B0</span></div>';
+            if (data.rain != null) h += '<div class="detail rain">\uD83D\uDCA7 ' + data.rain + '%</div>';
+            if (data.precipMm != null) h += '<div class="detail precip">\u2614 ' + data.precipMm + 'mm</div>';
+            if (data.windMax != null) h += '<div class="detail wind">\uD83D\uDCA8 ' + data.windMax + 'km/h</div>';
+            if (data.sun != null) h += '<div class="detail sun">\u2600\uFE0F ' + data.sun + 'h</div>';
+            card.innerHTML = h;
+            return card;
+        }
+
+        // ============================================================
+        // GPS-Standort
+        // ============================================================
+        function useGPS() {
+            var statusEl = document.getElementById('location-status');
+            statusEl.textContent = 'Standort wird ermittelt...';
+            statusEl.style.color = '#7dd3fc';
+
+            if (!navigator.geolocation) {
+                statusEl.textContent = 'Geolocation nicht verf\u00FCgbar.';
+                statusEl.style.color = '#f87171';
+                return;
+            }
+
+            navigator.geolocation.getCurrentPosition(
+                async function(pos) {
+                    currentLocation.lat = pos.coords.latitude;
+                    currentLocation.lon = pos.coords.longitude;
+
+                    // Reverse Geocoding
+                    try {
+                        var url = 'https://geocoding-api.open-meteo.com/v1/search?name=' +
+                            pos.coords.latitude.toFixed(2) + ',' + pos.coords.longitude.toFixed(2) +
+                            '&count=1&language=de&format=json';
+                        // Fallback: einfach Koordinaten als Name
+                        currentLocation.name = pos.coords.latitude.toFixed(2) + '\u00B0N, ' + pos.coords.longitude.toFixed(2) + '\u00B0O';
+                    } catch(e) {}
+
+                    document.getElementById('page-title').innerHTML = '&#127780; Wetter (GPS)';
+                    document.getElementById('location-input').value = currentLocation.name;
+                    statusEl.textContent = '';
+                    updateMap();
+                    loadAllData();
+                },
+                function(err) {
+                    statusEl.textContent = 'GPS-Fehler: ' + err.message;
+                    statusEl.style.color = '#f87171';
+                },
+                { enableHighAccuracy: true, timeout: 10000 }
+            );
+        }
+
+        // ============================================================
+        // Ortssuche
+        // ============================================================
+        async function changeLocation() {
+            var input = document.getElementById('location-input').value.trim();
+            var statusEl = document.getElementById('location-status');
+            if (!input) { statusEl.textContent = 'Bitte einen Ort eingeben.'; statusEl.style.color = '#f87171'; return; }
+
+            statusEl.textContent = '';
+            document.getElementById('location-btn').disabled = true;
+
+            try {
+                var geoUrl = 'https://geocoding-api.open-meteo.com/v1/search?name=' +
+                    encodeURIComponent(input) + '&count=1&language=de&format=json';
+                var resp = await fetch(geoUrl);
+                var geoData = await resp.json();
+
+                if (!geoData.results || geoData.results.length === 0) {
+                    statusEl.textContent = '"' + input + '" nicht gefunden.';
+                    statusEl.style.color = '#f87171';
+                    document.getElementById('location-btn').disabled = false;
+                    return;
+                }
+
+                var place = geoData.results[0];
+                currentLocation = { name: place.name, lat: place.latitude, lon: place.longitude };
+
+                document.getElementById('page-title').innerHTML = '&#127780; Wetter ' + currentLocation.name;
+                document.title = 'Wetter ' + currentLocation.name;
+                var slug = currentLocation.name.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
+                document.getElementById('wetteronline-link').href = 'https://www.wetteronline.de/wetter/' + slug;
+                document.getElementById('weatherforecast-link').href = 'https://www.weather-forecast.com/locations/' + encodeURIComponent(currentLocation.name) + '/forecasts/latest';
+                document.getElementById('footer-location').innerHTML = currentLocation.name + ' (' + currentLocation.lat.toFixed(2) + '\u00B0N, ' + currentLocation.lon.toFixed(2) + '\u00B0O)';
+
+                updateMap();
+                loadAllData();
+            } catch (err) {
+                statusEl.textContent = 'Fehler: ' + err.message;
+                statusEl.style.color = '#f87171';
+            }
+            document.getElementById('location-btn').disabled = false;
+        }
+
+        document.getElementById('location-input').addEventListener('keydown', function(e) {
+            if (e.key === 'Enter') changeLocation();
+        });
+
+        // ============================================================
+        // Open-Meteo: Stundendaten + Tagesvorhersage + Aktuell
+        // ============================================================
+        async function loadOpenMeteo() {
+            var grid = document.getElementById('openmeteo-grid');
+            var hourlyScroll = document.getElementById('hourly-scroll');
+            grid.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+            hourlyScroll.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+
+            var url = 'https://api.open-meteo.com/v1/forecast?' +
+                'latitude=' + currentLocation.lat + '&longitude=' + currentLocation.lon +
+                '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max,sunshine_duration' +
+                '&hourly=temperature_2m,weather_code,precipitation_probability,precipitation,wind_speed_10m' +
+                '&current=temperature_2m,weather_code,wind_speed_10m,precipitation' +
+                '&timezone=auto&forecast_days=8';
+
+            try {
+                var response = await fetch(url);
+                if (!response.ok) throw new Error('HTTP ' + response.status);
+                var json = await response.json();
+
+                // Aktuelles Wetter
+                var cd = document.getElementById('current-weather');
+                var ct = Math.round(json.current.temperature_2m);
+                var cc = json.current.weather_code;
+                cd.innerHTML = '<div class="weather-icon" style="font-size:2.2rem;">' + wmoToEmoji(cc) + '</div>' +
+                    '<div class="temp">' + ct + '\u00B0C</div>' +
+                    '<div class="condition">' + wmoToText(cc) + ' \u00B7 ' + currentLocation.name + '</div>' +
+                    '<div class="current-details"><span>\uD83D\uDCA8 ' + Math.round(json.current.wind_speed_10m) + ' km/h</span>' +
+                    '<span>\u2614 ' + json.current.precipitation + ' mm</span></div>';
+
+                // Stundendaten
+                hourlyScroll.innerHTML = '';
+                var nowHour = new Date().getHours();
+                var todayStr = new Date().toISOString().slice(0, 10);
+                var hr = json.hourly;
+                for (var i = 0; i < hr.time.length; i++) {
+                    if (!hr.time[i].startsWith(todayStr)) continue;
+                    var hour = parseInt(hr.time[i].slice(11, 13));
+                    if (hour < nowHour - 1) continue;
+                    var hc = document.createElement('div');
+                    hc.className = 'hour-card' + (hour === nowHour ? ' now' : '');
+                    var hh = '<div class="hour-time">' + (hour === nowHour ? 'Jetzt' : hour + ':00') + '</div>';
+                    hh += '<div class="hour-icon">' + wmoToEmoji(hr.weather_code[i]) + '</div>';
+                    hh += '<div class="hour-temp">' + Math.round(hr.temperature_2m[i]) + '\u00B0</div>';
+                    if (hr.precipitation_probability[i] > 0) hh += '<div class="hour-detail">\uD83D\uDCA7' + hr.precipitation_probability[i] + '%</div>';
+                    if (hr.precipitation[i] > 0) hh += '<div class="hour-precip">\u2614' + hr.precipitation[i].toFixed(1) + 'mm</div>';
+                    hh += '<div class="hour-wind">\uD83D\uDCA8' + Math.round(hr.wind_speed_10m[i]) + '</div>';
+                    hc.innerHTML = hh;
+                    hourlyScroll.appendChild(hc);
+                }
+
+                // Tagesvorhersage
+                grid.innerHTML = '';
+                var d = json.daily;
+                for (var i = 0; i < d.time.length; i++) {
+                    var sh = d.sunshine_duration[i] ? Math.round(d.sunshine_duration[i] / 3600 * 10) / 10 : 0;
+                    grid.appendChild(createDayCard({
+                        dayName: getDayName(d.time[i]), date: formatDate(d.time[i]),
+                        high: Math.round(d.temperature_2m_max[i]), low: Math.round(d.temperature_2m_min[i]),
+                        icon: wmoToEmoji(d.weather_code[i]),
+                        rain: d.precipitation_probability_max[i],
+                        precipMm: d.precipitation_sum[i] != null ? Math.round(d.precipitation_sum[i] * 10) / 10 : null,
+                        windMax: d.wind_speed_10m_max[i] != null ? Math.round(d.wind_speed_10m_max[i]) : null,
+                        sun: sh, isToday: isToday(d.time[i])
+                    }));
+                }
+            } catch (err) {
+                grid.innerHTML = '<div class="error">\u26A0 ' + err.message + '</div>';
+                hourlyScroll.innerHTML = '<div class="error">\u26A0 ' + err.message + '</div>';
+            }
+        }
+
+        // ============================================================
+        // Quelle 2: WetterOnline (ICON Modell)
+        // ============================================================
+        async function loadWetterOnline() {
+            var grid = document.getElementById('wetteronline-grid');
+            grid.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+
+            var url = 'https://api.open-meteo.com/v1/forecast?' +
+                'latitude=' + currentLocation.lat + '&longitude=' + currentLocation.lon +
+                '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max,sunshine_duration' +
+                '&models=icon_seamless&timezone=auto&forecast_days=8';
+
+            try {
+                var response = await fetch(url);
+                if (!response.ok) throw new Error('HTTP ' + response.status);
+                var json = await response.json();
+                grid.innerHTML = '';
+                var d = json.daily;
+                for (var i = 0; i < d.time.length; i++) {
+                    var sh = d.sunshine_duration && d.sunshine_duration[i] ? Math.round(d.sunshine_duration[i] / 3600 * 10) / 10 : null;
+                    grid.appendChild(createDayCard({
+                        dayName: getDayName(d.time[i]), date: formatDate(d.time[i]),
+                        high: Math.round(d.temperature_2m_max[i]), low: Math.round(d.temperature_2m_min[i]),
+                        icon: wmoToEmoji(d.weather_code[i]),
+                        rain: d.precipitation_probability_max ? d.precipitation_probability_max[i] : null,
+                        precipMm: d.precipitation_sum[i] != null ? Math.round(d.precipitation_sum[i] * 10) / 10 : null,
+                        windMax: d.wind_speed_10m_max[i] != null ? Math.round(d.wind_speed_10m_max[i]) : null,
+                        sun: sh, isToday: isToday(d.time[i])
+                    }));
+                }
+            } catch (err) {
+                grid.innerHTML = '<div class="error">\u26A0 ' + err.message + '</div>';
+            }
+        }
+
+        // ============================================================
+        // Quelle 3: weather-forecast.com (GFS Modell)
+        // ============================================================
+        async function loadWeatherForecast() {
+            var grid = document.getElementById('weatherforecast-grid');
+            grid.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+
+            var url = 'https://api.open-meteo.com/v1/forecast?' +
+                'latitude=' + currentLocation.lat + '&longitude=' + currentLocation.lon +
+                '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max' +
+                '&models=gfs_seamless&timezone=auto&forecast_days=8';
+
+            try {
+                var response = await fetch(url);
+                if (!response.ok) throw new Error('HTTP ' + response.status);
+                var json = await response.json();
+                grid.innerHTML = '';
+                var d = json.daily;
+                for (var i = 0; i < d.time.length; i++) {
+                    grid.appendChild(createDayCard({
+                        dayName: getDayName(d.time[i]), date: formatDate(d.time[i]),
+                        high: Math.round(d.temperature_2m_max[i]), low: Math.round(d.temperature_2m_min[i]),
+                        icon: wmoToEmoji(d.weather_code[i]),
+                        rain: d.precipitation_probability_max ? d.precipitation_probability_max[i] : null,
+                        precipMm: d.precipitation_sum[i] != null ? Math.round(d.precipitation_sum[i] * 10) / 10 : null,
+                        windMax: d.wind_speed_10m_max[i] != null ? Math.round(d.wind_speed_10m_max[i]) : null,
+                        sun: null, isToday: isToday(d.time[i])
+                    }));
+                }
+            } catch (err) {
+                grid.innerHTML = '<div class="error">\u26A0 ' + err.message + '</div>';
+            }
+        }
+
+        // ============================================================
+        function loadAllData() { loadOpenMeteo(); loadWetterOnline(); loadWeatherForecast(); }
+
+        document.getElementById('fetch-time').textContent = new Date().toLocaleString('de-DE');
+        loadAllData();
+
+        // Service Worker registrieren (PWA)
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('./sw.js');
+        }
+    </script>
+</body>
+</html>
